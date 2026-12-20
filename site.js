@@ -39,6 +39,98 @@ var LINKS = {
   });
 
   /* ---------- scale the Figma frame to the window ---------- */
+  var compact = matchMedia('(max-width:999px), (max-width:1366px) and (pointer:coarse)');
+  var mobileNav = doc.querySelector('.mnav');
+  if (mobileNav) {
+    var links = mobileNav.querySelector('nav');
+    var toggle = doc.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'menu-toggle';
+    links.id = 'compact-links';
+    toggle.setAttribute('aria-controls', links.id);
+    mobileNav.insertBefore(toggle, links);
+    function menu(open) {
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.textContent = open ? 'Close ×' : 'Menu +';
+    }
+    menu(false);
+    toggle.onclick = function () { menu(toggle.getAttribute('aria-expanded') !== 'true'); };
+    doc.addEventListener('click', function (e) { if (e.target !== toggle) menu(false); });
+    doc.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+        menu(false); toggle.focus();
+      }
+    });
+    mobileNav.addEventListener('focusout', function (e) {
+      if (e.relatedTarget && !mobileNav.contains(e.relatedTarget)) menu(false);
+    });
+  }
+
+  // The export puts every label before every value. Pair them before measuring collages.
+  var pre = doc.querySelector('.flow .m-pre');
+  if (pre) {
+    var nodes = Array.from(pre.children);
+    var first = nodes.findIndex(function (el) {
+      return el.matches('.m-cap') && /^(ROLE|Studying)$/.test(el.textContent.trim());
+    });
+    if (first >= 0) {
+      var count = nodes[first + 4].textContent.trim() === 'CATEGORY' ? 5 : 4;
+      var facts = doc.createElement('dl');
+      facts.className = 'facts';
+      nodes[first].before(facts);
+      nodes.slice(first, first + count).forEach(function (label, i) {
+        var value = nodes[first + count + i], pair = doc.createElement('div');
+        var dt = doc.createElement('dt'), dd = doc.createElement('dd');
+        dt.textContent = label.textContent;
+        dd.textContent = value.textContent;
+        pair.append(dt, dd); facts.append(pair);
+        label.remove(); value.remove();
+      });
+    }
+  }
+  // The mobile export splits case navigation into adjacent button blocks.
+  var tabs = doc.querySelectorAll('.flow .m-btns a[href$="#cs"]');
+  if (tabs.length) {
+    var bar = tabs[0].parentElement;
+    bar.setAttribute('data-cs', '');
+    tabs.forEach(function (link) {
+      if (link.parentElement !== bar && link.parentElement.previousElementSibling === bar) {
+        var old = link.parentElement;
+        bar.append(link);
+        old.remove();
+      }
+      if (link.pathname === location.pathname) link.setAttribute('aria-current', 'page');
+    });
+  }
+  var playHead = doc.querySelector('.m-play-head');
+  if (playHead) {
+    var shuffle = doc.createElement('button');
+    shuffle.type = 'button';
+    shuffle.className = 'm-rollbtn';
+    shuffle.dataset.action = 'rearrange';
+    shuffle.innerHTML = '<span class="m-wdie playdie"></span>Shuffle the wall';
+    shuffle.firstChild.append(doc.querySelector('.main-stage .playdie img').cloneNode());
+    playHead.append(shuffle);
+    playHead.querySelector('.m-lead').textContent = 'Paintings, prints, posters and experiments. Tap any piece to see more of it.';
+  }
+
+  // Keep the project picker usable while the model loads or WebGL is unavailable.
+  var rollButton = doc.querySelector('.h3-diebtn');
+  if (rollButton) {
+    var chip = doc.querySelector('.h3-chip');
+    chip.setAttribute('aria-live', 'polite');
+    rollButton.addEventListener('click', function () {
+      if (!compact.matches || window.__h3) return;
+      var number = Math.floor(Math.random() * Math.min(6, window.HERO_PICKS.length));
+      var pick = window.HERO_PICKS[number];
+      chip.hidden = false;
+      chip.querySelector('a').href = pick.href;
+      chip.querySelector('a span').textContent = pick.name;
+      chip.querySelector('.h3-chip-n').textContent = 'You rolled ' + (number + 1);
+      chip.classList.add('in');
+    });
+  }
+
   var wraps = [].slice.call(doc.querySelectorAll('.sv-wrap'));
   function fit() {
     var vw = root.clientWidth;
@@ -56,16 +148,16 @@ var LINKS = {
     });
     // 3D hero (home): the scene fills the first screen of the scaled Figma frame; phones use the CSS size
     doc.querySelectorAll('.h3').forEach(function (h) {
-      var nav = vw >= 1000 ? doc.querySelector('.dnav') : doc.querySelector('.mnav');
+      var nav = !compact.matches ? doc.querySelector('.dnav') : doc.querySelector('.mnav');
       var sticky = nav && getComputedStyle(nav).position === 'sticky';
       h.style.setProperty('--navh', (sticky ? nav.offsetHeight : 0) + 'px');
-      if (vw >= 1000) h.style.setProperty('--h3h', (800 * s) + 'px'); else h.style.removeProperty('--h3h');
+      if (!compact.matches) h.style.setProperty('--h3h', (800 * s) + 'px'); else h.style.removeProperty('--h3h');
     });
     // collages in the small-screen layout
     doc.querySelectorAll('.col').forEach(function (c) {
       var w = +c.getAttribute('data-w'), h = +c.getAttribute('data-h');
-      var avail = c.parentElement.parentElement ? c.parentElement.parentElement.clientWidth : c.clientWidth;
-      var cw = Math.min(w, (c.closest('.frow') || c.parentElement).clientWidth, c.closest('[data-bigdie]') ? 260 : 1e9);
+      var limit = c.closest('.m-col') && w >= 320 ? Math.max(w, 760) : w;
+      var cw = Math.min(limit, (c.closest('.frow') || c.parentElement).clientWidth, c.closest('[data-bigdie]') ? 260 : 1e9);
       var k = cw / w;
       c.style.width = cw + 'px'; c.style.height = (h * k) + 'px';
       c.firstElementChild.style.transform = 'scale(' + k + ')';
@@ -81,7 +173,7 @@ var LINKS = {
       var t = [].slice.call(doc.querySelectorAll('[data-work]')).filter(function (e) { return e.offsetParent; })[0];
       if (!t) return;
       ev.preventDefault();
-      var nav = root.clientWidth >= 1000 ? doc.querySelector('.dnav') : doc.querySelector('.mnav');
+      var nav = !compact.matches ? doc.querySelector('.dnav') : doc.querySelector('.mnav');
       window.scrollTo({ top: t.getBoundingClientRect().top + scrollY - (nav ? nav.offsetHeight : 0) - 24, behavior: reduce ? 'auto' : 'smooth' });
     });
   });
@@ -121,18 +213,33 @@ var LINKS = {
   /* ---------- videos: play only if the file exists ---------- */
   doc.querySelectorAll('video[data-src]').forEach(function (v) {
     var src = v.getAttribute('data-src');
-    fetch(src, { method: 'HEAD' }).then(function (r) {
-      if (!r.ok) return;
-      var rate = +v.getAttribute('data-rate') || 1;   // e.g. Between Languages plays at 2x
-      v.addEventListener('loadedmetadata', function () { v.defaultPlaybackRate = v.playbackRate = rate; });
-      v.muted = true; v.setAttribute('muted', ''); v.preload = 'auto';
-      v.src = src;
-      var go = function () { var p = v.play && v.play(); if (p && p.catch) p.catch(function () {}); };
-      v.addEventListener('canplay', go); go();
-      if ('IntersectionObserver' in window) new IntersectionObserver(function (es) {
-        es.forEach(function (e) { if (e.isIntersecting) { if (!v.__user) go(); } else v.pause(); });
-      }, { rootMargin: '200px' }).observe(v);
-    }).catch(function () {});
+    // Avoid downloading both desktop and compact copies of off-screen videos.
+    function loadVideo() {
+      if (v.dataset.loaded) return;
+      v.dataset.loaded = 'true';
+      var check = location.protocol === 'file:' ? Promise.resolve({ok:true}) : fetch(src, { method: 'HEAD' });
+      check.then(function (r) {
+        if (!r.ok) return;
+        var rate = +v.getAttribute('data-rate') || 1;   // e.g. Between Languages plays at 2x
+        v.addEventListener('loadedmetadata', function () { v.defaultPlaybackRate = v.playbackRate = rate; });
+        v.muted = true; v.setAttribute('muted', ''); v.preload = 'auto';
+        v.src = src;
+        var go = function () { var p = v.play && v.play(); if (p && p.catch) p.catch(function () {}); };
+        v.addEventListener('canplay', go); go();
+        if ('IntersectionObserver' in window) new IntersectionObserver(function (es) {
+          es.forEach(function (e) { if (e.isIntersecting) { if (!v.__user) go(); } else v.pause(); });
+        }, { rootMargin: '200px' }).observe(v);
+      }).catch(function () {});
+    }
+    if (compact.matches && 'IntersectionObserver' in window) {
+      var lazy = new IntersectionObserver(function (entries) {
+        if (entries.some(function (entry) { return entry.isIntersecting; })) {
+          lazy.disconnect();
+          loadVideo();
+        }
+      }, {rootMargin:'400px'});
+      lazy.observe(v);
+    } else loadVideo();
   });
 
   /* ---------- case-study tabs: land on the tab bar (the tab's own content starts right under it) ---------- */
@@ -366,7 +473,7 @@ var LINKS = {
     var home = [el.style.left, el.style.top];
     var band = el.parentElement.querySelector('.band');
     el.addEventListener('pointerdown', function (ev) {
-      if (ev.button !== 0 || root.clientWidth < 1000) return;
+      if (ev.button !== 0 || compact.matches) return;
       ev.preventDefault();
       var k = Math.min(1, root.clientWidth / 1440);   // same scale as fit()
       var sx = ev.clientX, sy = ev.clientY, l = el.offsetLeft, t = el.offsetTop, moved = false;
@@ -405,8 +512,8 @@ var LINKS = {
     Object.keys(byCard).sort(function (a, b) { return a - b; }).forEach(function (c) {
       var els = byCard[c];
       deskCards.push({ c: +c, els: els,
-        x: Math.min.apply(null, els.map(function (e) { return e.offsetLeft; })),
-        y: Math.min.apply(null, els.map(function (e) { return e.offsetTop; })) });
+        x: Math.min.apply(null, els.map(function (e) { return e.offsetParent ? e.offsetLeft : Math.round(parseFloat(e.style.left) || 0); })),
+        y: Math.min.apply(null, els.map(function (e) { return e.offsetParent ? e.offsetTop : Math.round(parseFloat(e.style.top) || 0); })) });
     });
     slots = deskCards.map(function (d) { return [d.x, d.y]; }).sort(function (a, b) { return a[1] - b[1] || a[0] - b[0]; });
     doc.querySelectorAll('.flow .fcard[data-card]').forEach(function (el) {
@@ -467,6 +574,8 @@ var LINKS = {
   var mirrored = false;
   function rearrange() {
     mirrored = !mirrored;
+    var wall = doc.querySelector('.m-play');
+    if (wall) Array.from(wall.children).reverse().forEach(function (card) { wall.append(card); });
     doc.querySelectorAll('.main-stage [data-piece]').forEach(function (el) {
       var l = parseFloat(el.style.left), w = parseFloat(el.style.width);
       el.style.translate = mirrored ? (1440 - 2 * l - w) + 'px 0' : '';
@@ -486,6 +595,19 @@ var LINKS = {
         '<div class="pg-main"><button type="button" class="pg-prev" aria-label="Previous image"><i class="ar ar-l" aria-hidden="true"></i></button><figure><img class="pg-img" alt=""></figure><button type="button" class="pg-next" aria-label="Next image"><i class="ar ar-r" aria-hidden="true"></i></button></div>' +
         '<div class="pg-bot"><div><p class="pg-n"></p><p class="pg-cap"></p></div><div class="pg-th"></div></div>';
       doc.body.appendChild(pg);
+      var start;
+      var stage = pg.querySelector('.pg-main');
+      stage.addEventListener('touchstart', function (event) {
+        start = event.touches.length === 1 ? event.touches[0] : null;
+      }, { passive: true });
+      stage.addEventListener('touchend', function (event) {
+        if (!start || !compact.matches) return;
+        var end = event.changedTouches[0], dx = end.clientX - start.clientX;
+        if (Math.abs(dx) > Math.max(44, Math.abs(end.clientY - start.clientY) * 1.5)) {
+          show(pgI + (dx < 0 ? 1 : -1));
+        }
+        start = null;
+      }, { passive: true });
       pg.querySelector('.pg-x').addEventListener('click', closeGal);
       pg.querySelector('.pg-prev').addEventListener('click', function () { show(pgI - 1); });
       pg.querySelector('.pg-next').addEventListener('click', function () { show(pgI + 1); });
@@ -516,6 +638,7 @@ var LINKS = {
     // the artwork grows from its place on the Play page into the gallery
     var src = doc.querySelector('.main-stage [data-piece="' + key + '"] img') || doc.querySelector('[data-piece="' + key + '"] img');
     var im = pg.querySelector('.pg-img');
+    if (compact.matches && opener) src = opener.querySelector('img');
     if (src && !reduce && im.animate) {
       var fly = function () {
         var a = src.getBoundingClientRect(), b = im.getBoundingClientRect();
@@ -530,6 +653,9 @@ var LINKS = {
   function show(i) {
     var n = pgItem.imgs.length; pgI = (i + n) % n;
     var im = pg.querySelector('.pg-img');
+    var thumbs = pg.querySelector('.pg-th');
+    var active = thumbs.children[pgI];
+    if (compact.matches && active) thumbs.scrollLeft = active.offsetLeft - thumbs.offsetLeft - (thumbs.clientWidth - active.offsetWidth) / 2;
     im.classList.remove('in'); void im.offsetWidth;
     im.src = pgItem.imgs[pgI]; im.alt = pgItem.title + ', image ' + (pgI + 1) + ' of ' + n;
     im.classList.add('in');
@@ -556,6 +682,11 @@ var LINKS = {
     });
   });
   if (doc.body.getAttribute('data-page') === 'projects.html') {
+    doc.querySelectorAll(".m-fbtn").forEach(function (button) {
+      var total = flowCards.filter(function (card) { return has(+card.dataset.card, +button.dataset.cat); }).length;
+      button.querySelector("sup").textContent = String(total).padStart(2, "0");
+      button.setAttribute("aria-label", button.querySelector(".m-fname").textContent + " " + total);
+    });
     var hsh = location.hash.slice(1);
     for (var k in NAMES) if (NAMES[k] === hsh) filter(+k);
     if (!curCat) doc.querySelectorAll('[data-cat="0"]').forEach(function (el) { el.classList.add('picked'); });
